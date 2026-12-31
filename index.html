@@ -1403,8 +1403,9 @@ body.selecting .ph img,body.selecting .ph video{cursor:cell}
     }catch(e){
       for(var q=0;q<made.length;q++){try{await assets.delete(made[q])}catch(e2){}}
       bk('Restore failed, nothing was changed: '+((e&&e.message)||'unknown error'),true);
+      bkBusy=false;return false;
     }
-    bkBusy=false;
+    bkBusy=false;return true;
   }
 
   /* ---------- Code: send everything to another device ---------- */
@@ -1470,8 +1471,14 @@ body.selecting .ph img,body.selecting .ph video{cursor:cell}
                 if(((o/CH)|0)%16===0)bk('Sending… '+Math.round(o*100/buf.length)+'%');
               }
               conn.send({t:'end'});
-              bk('Sent. The other device is finishing up.');
-              setTimeout(codeClose,4000);
+              bk('');
+              var w=cbox();w.textContent='Sent! The other device is finishing up. Keep this screen open…';
+              conn.on('data',function(m){
+                if(!m)return;
+                var x=cbox();
+                if(m.t==='done'){x.textContent='✅ All done. Everything is now on the other device. ';x.appendChild(cbtn('Close',codeClose))}
+                else if(m.t==='fail'){x.style.color='var(--danger)';x.textContent='The other device could not finish: '+(m.msg||'unknown error')+' ';x.appendChild(cbtn('Close',codeClose))}
+              });
             }catch(e){bk('Sending failed: '+((e&&e.message)||'unknown error'),true);codeClose()}
           })();
         }
@@ -1517,9 +1524,10 @@ body.selecting .ph img,body.selecting .ph video{cursor:cell}
             done=true;
             var blob=new Blob(parts,{type:'application/zip'});parts=[];
             var f;try{f=new File([blob],'transfer.zip',{type:'application/zip'})}catch(e){f=blob}
-            codeClose();
-            await restoreBackup(f);
-            try{peer.destroy()}catch(e){}
+            var cb=$('codebox');cb.hidden=true;cb.style.display='none';cb.textContent='';
+            var okk=await restoreBackup(f);
+            try{conn.send(okk?{t:'done'}:{t:'fail',msg:'the restore failed'})}catch(e){}
+            setTimeout(function(){codeClose()},1500);
           }
         });
       });
