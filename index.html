@@ -185,7 +185,7 @@ body.selecting .ph img,body.selecting .ph video{cursor:cell}
 .note{margin-top:18px;padding:10px 14px;border-radius:10px;background:var(--card);border:1px solid var(--line);color:var(--muted);font-size:.88rem}
 </style>
 <main>
-  <div class="acct" id="acct" hidden><button class="link" id="bkdl" type="button">⬇ Download backup</button><button class="link" id="bkup" type="button">⬆ Restore backup</button><input id="bkfile" type="file" hidden><button class="link" id="codebtn" type="button" hidden>🔗 Code</button><button class="link" id="chpw" type="button">Change password</button><button class="link" id="lockbtn" type="button">🔒 Lock</button></div>
+  <div class="acct" id="acct" hidden><button class="link" id="bkdl" type="button">⬇ Download backup</button><button class="link" id="bkup" type="button">⬆ Restore backup</button><input id="bkfile" type="file" hidden><button class="link" id="codebtn" type="button">🔗 Code</button><button class="link" id="chpw" type="button">Change password</button><button class="link" id="lockbtn" type="button">🔒 Lock</button></div>
   <div id="codebox" class="note" hidden style="margin:0 0 14px"></div>
   <div id="bkbar" class="note" hidden style="margin:0 0 14px"></div>
   <form id="pwform" hidden autocomplete="off">
@@ -1419,7 +1419,7 @@ body.selecting .ph img,body.selecting .ph video{cursor:cell}
   function cbox(){var b=$('codebox');b.hidden=false;b.style.display='';b.style.color='';b.textContent='';return b}
   function cbtn(label,fn,cls){var x=document.createElement('button');x.type='button';x.className='b'+(cls?' '+cls:'');x.textContent=label;x.style.marginRight='6px';x.onclick=fn;return x}
   function codeMenu(){
-    if(!window.Peer){var b0=cbox();b0.textContent='Codes are not available here (the connection service could not load). Use Download backup / Restore backup instead.';b0.style.color='var(--danger)';return}
+    if(!window.Peer){var b0=cbox();b0.textContent='Codes only work on the GitHub site, or the connection service could not load (a blocker or the network may be stopping it). Use Download backup / Restore backup instead.';b0.style.color='var(--danger)';return}
     var b=cbox();
     var t=document.createElement('div');t.textContent='Move everything to another device.';t.style.marginBottom='8px';b.appendChild(t);
     b.appendChild(cbtn('Send from this device',codeSend));
@@ -1520,7 +1520,6 @@ body.selecting .ph img,body.selecting .ph video{cursor:cell}
       });
     }
   }
-  if(window.Peer){$('codebtn').hidden=false}
   $('codebtn').addEventListener('click',codeMenu);
   $('bkdl').addEventListener('click',exportBackup);
   $('bkup').addEventListener('click',function(){
