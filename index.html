@@ -1408,11 +1408,13 @@ body.selecting .ph img,body.selecting .ph video{cursor:cell}
   }
 
   /* ---------- Code: send everything to another device ---------- */
-  var codePeer=null,codeBusy=false;
+  var codePeer=null,codeBusy=false,wl=null;
+  document.addEventListener('visibilitychange',function(){if(!document.hidden&&codePeer&&!codePeer.destroyed&&codePeer.disconnected){try{codePeer.reconnect()}catch(e){}}});
   var CALPHA='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   function newCode(){var o='';for(var i=0;i<6;i++)o+=CALPHA.charAt(Math.floor(Math.random()*CALPHA.length));return o}
   function codeClose(){
     try{if(codePeer)codePeer.destroy()}catch(e){}
+    try{if(wl)wl.release()}catch(e){}wl=null;
     codePeer=null;codeBusy=false;
     var b=$('codebox');b.hidden=true;b.style.display='none';b.textContent='';
   }
@@ -1434,6 +1436,8 @@ body.selecting .ph img,body.selecting .ph video{cursor:cell}
       var peer;
       try{peer=new window.Peer('psite-'+code)}catch(e){b.textContent='Could not start: '+e.message;return}
       codePeer=peer;
+      try{if(navigator.wakeLock)navigator.wakeLock.request('screen').then(function(l){wl=l}).catch(function(){})}catch(e){}
+      peer.on('disconnected',function(){try{peer.reconnect()}catch(e){}});
       peer.on('error',function(e){
         if(e&&e.type==='unavailable-id'&&tries<5){tries++;code=newCode();try{peer.destroy()}catch(x){}start();return}
         var bb=cbox();bb.style.color='var(--danger)';bb.textContent='Connection problem: '+((e&&e.type)||(e&&e.message)||'unknown')+'. ';bb.appendChild(cbtn('Close',codeClose));
@@ -1442,7 +1446,7 @@ body.selecting .ph img,body.selecting .ph video{cursor:cell}
         var bb=cbox();
         var l=document.createElement('div');l.textContent='On the other device, open this site, tap 🔗 Code, then Receive, and type:';bb.appendChild(l);
         var c=document.createElement('div');c.textContent=code;c.style.cssText='font-size:2rem;font-weight:700;letter-spacing:.25em;margin:8px 0';bb.appendChild(c);
-        var w=document.createElement('div');w.textContent='Keep this page open until it finishes.';w.style.marginBottom='8px';bb.appendChild(w);
+        var w=document.createElement('div');w.textContent='Keep this screen on and stay on this page (don’t switch apps or let the phone lock) until it finishes.';w.style.marginBottom='8px';bb.appendChild(w);
         bb.appendChild(cbtn('Cancel',codeClose));
       });
       peer.on('connection',function(conn){
@@ -1497,9 +1501,10 @@ body.selecting .ph img,body.selecting .ph video{cursor:cell}
       codePeer=peer;codeBusy=true;
       var got=0,size=0,parts=[],done=false;
       function fail(m){if(done)return;done=true;var x=cbox();x.style.color='var(--danger)';x.textContent=m+' ';x.appendChild(cbtn('Close',codeClose));codeBusy=false;try{peer.destroy()}catch(e){}}
-      var to=setTimeout(function(){fail('Could not find that code. Check it, and make sure the other device is still showing it.')},20000);
-      peer.on('error',function(e){clearTimeout(to);fail(e&&e.type==='peer-unavailable'?'No device is using that code right now.':'Connection problem: '+((e&&e.type)||(e&&e.message)||'unknown')+'.')});
+      var stage=0;var to=setTimeout(function(){fail(stage===0?'Could not reach the connection service. Check your internet, or an ad blocker may be stopping it.':'Found the code but could not link the two devices (their networks may be blocking it). Try both on the same Wi-Fi, and keep the sending screen on.')},45000);
+      peer.on('error',function(e){clearTimeout(to);fail(e&&e.type==='peer-unavailable'?'No device is showing that code right now. Check the letters, and make sure the sending device is still on the code screen (not locked or in another app).':'Connection problem: '+((e&&e.type)||(e&&e.message)||'unknown')+'.')});
       peer.on('open',function(){
+        stage=1;cbox().textContent='Looking for that code…';
         var conn=peer.connect('psite-'+v,{reliable:true});
         conn.on('open',function(){clearTimeout(to);cbox().textContent='Connected. Waiting for the other device to say yes…'});
         conn.on('error',function(e){clearTimeout(to);fail('Connection problem.')});
