@@ -13,6 +13,7 @@ body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,-appl
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 <script src="storage.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 </head>
 <body class="locked">
 <style>
@@ -184,7 +185,8 @@ body.selecting .ph img,body.selecting .ph video{cursor:cell}
 .note{margin-top:18px;padding:10px 14px;border-radius:10px;background:var(--card);border:1px solid var(--line);color:var(--muted);font-size:.88rem}
 </style>
 <main>
-  <div class="acct" id="acct" hidden><button class="link" id="bkdl" type="button">⬇ Download backup</button><button class="link" id="bkup" type="button">⬆ Restore backup</button><input id="bkfile" type="file" hidden><button class="link" id="chpw" type="button">Change password</button><button class="link" id="lockbtn" type="button">🔒 Lock</button></div>
+  <div class="acct" id="acct" hidden><button class="link" id="bkdl" type="button">⬇ Download backup</button><button class="link" id="bkup" type="button">⬆ Restore backup</button><input id="bkfile" type="file" hidden><button class="link" id="codebtn" type="button" hidden>🔗 Code</button><button class="link" id="chpw" type="button">Change password</button><button class="link" id="lockbtn" type="button">🔒 Lock</button></div>
+  <div id="codebox" class="note" hidden style="margin:0 0 14px"></div>
   <div id="bkbar" class="note" hidden style="margin:0 0 14px"></div>
   <form id="pwform" hidden autocomplete="off">
     <strong>Change password</strong>
@@ -1324,11 +1326,7 @@ body.selecting .ph img,body.selecting .ph video{cursor:cell}
     a.href=u;a.download=filename;document.body.appendChild(a);a.click();a.remove();
     setTimeout(function(){URL.revokeObjectURL(u)},60000);
   }
-  async function exportBackup(){
-    if(bkBusy)return;
-    if(!photos.length&&!tree.tabs.length&&!cats.length){bk('There is nothing to back up yet.');return}
-    bkBusy=true;
-    try{
+  async function buildBackup(){
       var entries=[],items=[];
       for(var i=0;i<photos.length;i++){
         var p=photos[i];bk('Packing '+(i+1)+' of '+photos.length+'…');
@@ -1340,7 +1338,14 @@ body.selecting .ph img,body.selecting .ph video{cursor:cell}
       }
       var manifest={app:'photo-site',version:1,exportedAt:new Date().toISOString(),tree:tree,cats:cats,auth:authDoc||null,items:items};
       entries.unshift({name:'backup.json',blob:new Blob([JSON.stringify(manifest,null,1)],{type:'application/json'})});
-      var zip=await makeZip(entries,function(i){bk('Zipping '+(i+1)+' of '+entries.length+'…')});
+      return await makeZip(entries,function(i){bk('Zipping '+(i+1)+' of '+entries.length+'…')});
+  }
+  async function exportBackup(){
+    if(bkBusy)return;
+    if(!photos.length&&!tree.tabs.length&&!cats.length){bk('There is nothing to back up yet.');return}
+    bkBusy=true;
+    try{
+      var zip=await buildBackup();
       var d=new Date(),stamp=d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2);
       bk('Saving the backup…');
       await saveFileOut(zip,'photo-backup-'+stamp+'.zip');
@@ -1401,6 +1406,122 @@ body.selecting .ph img,body.selecting .ph video{cursor:cell}
     }
     bkBusy=false;
   }
+
+  /* ---------- Code: send everything to another device ---------- */
+  var codePeer=null,codeBusy=false;
+  var CALPHA='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  function newCode(){var o='';for(var i=0;i<6;i++)o+=CALPHA.charAt(Math.floor(Math.random()*CALPHA.length));return o}
+  function codeClose(){
+    try{if(codePeer)codePeer.destroy()}catch(e){}
+    codePeer=null;codeBusy=false;
+    var b=$('codebox');b.hidden=true;b.style.display='none';b.textContent='';
+  }
+  function cbox(){var b=$('codebox');b.hidden=false;b.style.display='';b.style.color='';b.textContent='';return b}
+  function cbtn(label,fn,cls){var x=document.createElement('button');x.type='button';x.className='b'+(cls?' '+cls:'');x.textContent=label;x.style.marginRight='6px';x.onclick=fn;return x}
+  function codeMenu(){
+    if(!window.Peer){var b0=cbox();b0.textContent='Codes are not available here (the connection service could not load). Use Download backup / Restore backup instead.';b0.style.color='var(--danger)';return}
+    var b=cbox();
+    var t=document.createElement('div');t.textContent='Move everything to another device.';t.style.marginBottom='8px';b.appendChild(t);
+    b.appendChild(cbtn('Send from this device',codeSend));
+    b.appendChild(cbtn('Receive on this device',codeReceive));
+    b.appendChild(cbtn('Close',codeClose));
+  }
+  function codeSend(){
+    if(codeBusy)return;
+    var code=newCode(),tries=0;
+    var b=cbox();b.textContent='Getting a code…';
+    function start(){
+      var peer;
+      try{peer=new window.Peer('psite-'+code)}catch(e){b.textContent='Could not start: '+e.message;return}
+      codePeer=peer;
+      peer.on('error',function(e){
+        if(e&&e.type==='unavailable-id'&&tries<5){tries++;code=newCode();try{peer.destroy()}catch(x){}start();return}
+        var bb=cbox();bb.style.color='var(--danger)';bb.textContent='Connection problem: '+((e&&e.type)||(e&&e.message)||'unknown')+'. ';bb.appendChild(cbtn('Close',codeClose));
+      });
+      peer.on('open',function(){
+        var bb=cbox();
+        var l=document.createElement('div');l.textContent='On the other device, open this site, tap 🔗 Code, then Receive, and type:';bb.appendChild(l);
+        var c=document.createElement('div');c.textContent=code;c.style.cssText='font-size:2rem;font-weight:700;letter-spacing:.25em;margin:8px 0';bb.appendChild(c);
+        var w=document.createElement('div');w.textContent='Keep this page open until it finishes.';w.style.marginBottom='8px';bb.appendChild(w);
+        bb.appendChild(cbtn('Cancel',codeClose));
+      });
+      peer.on('connection',function(conn){
+        if(codeBusy){try{conn.close()}catch(e){}return}
+        codeBusy=true;
+        var bb=cbox();bb.textContent='A device wants to connect. Is it yours? ';
+        bb.appendChild(cbtn('Yes, send everything',function(){go2()},'del'));
+        bb.appendChild(cbtn('No',function(){try{conn.close()}catch(e){}codeClose()}));
+        function go2(){
+          var b3=cbox();b3.textContent='Getting everything ready…';
+          conn.on('close',function(){});
+          (async function(){
+            try{
+              var zip=await buildBackup();
+              var buf=new Uint8Array(await zip.arrayBuffer());
+              conn.send({t:'start',size:buf.length});
+              var CH=64*1024;
+              for(var o=0;o<buf.length;o+=CH){
+                while(conn.dataChannel&&conn.dataChannel.bufferedAmount>1024*1024)await new Promise(function(r){setTimeout(r,50)});
+                conn.send({t:'c',d:buf.slice(o,Math.min(o+CH,buf.length))});
+                if(((o/CH)|0)%16===0)bk('Sending… '+Math.round(o*100/buf.length)+'%');
+              }
+              conn.send({t:'end'});
+              bk('Sent. The other device is finishing up.');
+              setTimeout(codeClose,4000);
+            }catch(e){bk('Sending failed: '+((e&&e.message)||'unknown error'),true);codeClose()}
+          })();
+        }
+      });
+    }
+    start();
+  }
+  function codeReceive(){
+    if(codeBusy)return;
+    var b=cbox();
+    var t=document.createElement('div');t.textContent='Type the code shown on your other device:';t.style.marginBottom='8px';b.appendChild(t);
+    var inp=document.createElement('input');inp.type='text';inp.autocapitalize='characters';inp.autocomplete='off';inp.maxLength=6;inp.placeholder='ABC123';
+    inp.style.cssText='font-size:1.4rem;letter-spacing:.2em;width:9em;margin-right:8px;text-transform:uppercase';b.appendChild(inp);
+    b.appendChild(cbtn('Connect',function(){connect(inp.value)}));
+    b.appendChild(cbtn('Cancel',codeClose));
+    inp.addEventListener('keydown',function(e){if(e.key==='Enter')connect(inp.value)});
+    try{inp.focus()}catch(e){}
+    function connect(v){
+      v=(v||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+      if(v.length!==6){inp.style.borderColor='var(--danger)';return}
+      if(photos.length||tree.tabs.length||cats.length){
+        if(!window.confirm('Receiving replaces everything on this device ('+photos.length+(photos.length===1?' item':' items')+' now). Continue?'))return;
+      }
+      var bb=cbox();bb.textContent='Connecting…';
+      var peer;
+      try{peer=new window.Peer()}catch(e){bb.textContent='Could not start: '+e.message;return}
+      codePeer=peer;codeBusy=true;
+      var got=0,size=0,parts=[],done=false;
+      function fail(m){if(done)return;done=true;var x=cbox();x.style.color='var(--danger)';x.textContent=m+' ';x.appendChild(cbtn('Close',codeClose));codeBusy=false;try{peer.destroy()}catch(e){}}
+      var to=setTimeout(function(){fail('Could not find that code. Check it, and make sure the other device is still showing it.')},20000);
+      peer.on('error',function(e){clearTimeout(to);fail(e&&e.type==='peer-unavailable'?'No device is using that code right now.':'Connection problem: '+((e&&e.type)||(e&&e.message)||'unknown')+'.')});
+      peer.on('open',function(){
+        var conn=peer.connect('psite-'+v,{reliable:true});
+        conn.on('open',function(){clearTimeout(to);cbox().textContent='Connected. Waiting for the other device to say yes…'});
+        conn.on('error',function(e){clearTimeout(to);fail('Connection problem.')});
+        conn.on('close',function(){if(!done&&got<size||(!done&&!size)){clearTimeout(to);fail('The other device disconnected before it finished.')}});
+        conn.on('data',async function(m){
+          if(!m||done)return;
+          if(m.t==='start'){size=m.size;got=0;parts=[]}
+          else if(m.t==='c'){parts.push(m.d);got+=m.d.byteLength;cbox().textContent='Receiving… '+(size?Math.round(got*100/size):0)+'%'}
+          else if(m.t==='end'){
+            done=true;
+            var blob=new Blob(parts,{type:'application/zip'});parts=[];
+            var f;try{f=new File([blob],'transfer.zip',{type:'application/zip'})}catch(e){f=blob}
+            codeClose();
+            await restoreBackup(f);
+            try{peer.destroy()}catch(e){}
+          }
+        });
+      });
+    }
+  }
+  if(window.Peer){$('codebtn').hidden=false}
+  $('codebtn').addEventListener('click',codeMenu);
   $('bkdl').addEventListener('click',exportBackup);
   $('bkup').addEventListener('click',function(){
     if(bkBusy)return;
